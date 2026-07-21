@@ -11,7 +11,7 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://localhost:3306/yu_ai_code_mother
     username: root
-    password: 123456
+    password: root
   # redis
   data:
     redis:
@@ -46,7 +46,7 @@ langchain4j:
   open-ai:
     chat-model:
       base-url: https://api.deepseek.com
-      api-key: <Your API Key>
+      api-key: sk-4ce552d436604028aa8055f495d5313d
       model-name: deepseek-chat
 #      strict-json-schema: true
 #      response-format: json_object
@@ -56,7 +56,7 @@ langchain4j:
       max-retries: 3
     streaming-chat-model:
       base-url: https://api.deepseek.com
-      api-key: <Your API Key>
+      api-key: sk-4ce552d436604028aa8055f495d5313d
       model-name: deepseek-chat
       max-tokens: 8192
       log-requests: true
@@ -64,7 +64,7 @@ langchain4j:
     # 推理 AI 模型配置（用于复杂的推理任务）
     reasoning-streaming-chat-model:
       base-url: https://api.deepseek.com
-      api-key: <Your API Key>
+      api-key: sk-4ce552d436604028aa8055f495d5313d
       model-name: deepseek-reasoner
       max-tokens: 32768
       temperature: 0.1
@@ -102,3 +102,6 @@ management:
   endpoint:
     health:
       show-details: always
+# 部署站点访问域名（本地开发走 Spring Boot 静态资源接口）
+code:
+  deploy-host: http://localhost:8123/api/deploy

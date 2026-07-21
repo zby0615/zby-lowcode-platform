@@ -39,7 +39,9 @@
             </a-dropdown>
           </div>
           <div v-else>
-            <a-button type="primary" href="/user/login">登录</a-button>
+            <RouterLink to="/user/login">
+              <a-button type="primary">登录</a-button>
+            </RouterLink>
           </div>
         </div>
       </a-col>

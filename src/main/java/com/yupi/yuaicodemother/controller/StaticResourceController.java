@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 /**
  * 静态资源访问
@@ -50,8 +53,11 @@ public class StaticResourceController {
             // 构建文件路径
             String filePath = PREVIEW_ROOT_DIR + "/" + deployKey + resourcePath;
             File file = new File(filePath);
-            // 检查文件是否存在
+            // 检查文件是否存在，尝试查找嵌套目录中的预览文件
             if (!file.exists()) {
+                file = resolvePreviewFile(deployKey, resourcePath);
+            }
+            if (file == null || !file.exists()) {
                 return ResponseEntity.notFound().build();
             }
             // 返回文件资源
@@ -74,5 +80,85 @@ public class StaticResourceController {
         if (filePath.endsWith(".png")) return "image/png";
         if (filePath.endsWith(".jpg")) return "image/jpeg";
         return "application/octet-stream";
+    }
+
+    /**
+     * 当标准预览路径不存在时，尝试在子目录中查找预览文件
+     */
+    private File resolvePreviewFile(String deployKey, String resourcePath) {
+        File deployDir = new File(PREVIEW_ROOT_DIR, deployKey);
+        if (!deployDir.exists() || !deployDir.isDirectory()) {
+            return null;
+        }
+        if ("/index.html".equals(resourcePath) || resourcePath.endsWith("/index.html")) {
+            return findPreviewIndexFile(deployDir);
+        }
+        String relativePath = resourcePath.startsWith("/") ? resourcePath.substring(1) : resourcePath;
+        List<File> matchedFiles = new ArrayList<>();
+        collectRelativeFiles(deployDir, relativePath, matchedFiles, 0);
+        return matchedFiles.stream()
+                .min(Comparator.comparingInt(file -> file.getAbsolutePath().length()))
+                .orElse(null);
+    }
+
+    private File findPreviewIndexFile(File deployDir) {
+        File rootDistIndex = new File(deployDir, "dist/index.html");
+        if (rootDistIndex.exists()) {
+            return rootDistIndex;
+        }
+        File rootIndex = new File(deployDir, "index.html");
+        if (rootIndex.exists()) {
+            return rootIndex;
+        }
+        List<File> indexFiles = new ArrayList<>();
+        collectIndexHtmlFiles(deployDir, indexFiles, 0);
+        return indexFiles.stream()
+                .filter(file -> file.getParentFile() != null && "dist".equals(file.getParentFile().getName()))
+                .min(Comparator.comparingInt(file -> file.getAbsolutePath().length()))
+                .orElse(indexFiles.stream()
+                        .min(Comparator.comparingInt(file -> file.getAbsolutePath().length()))
+                        .orElse(null));
+    }
+
+    private void collectIndexHtmlFiles(File currentDir, List<File> indexFiles, int depth) {
+        if (depth > 4) {
+            return;
+        }
+        File[] children = currentDir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (File child : children) {
+            if (child.isDirectory()) {
+                String dirName = child.getName();
+                if ("node_modules".equals(dirName) || ".git".equals(dirName)) {
+                    continue;
+                }
+                collectIndexHtmlFiles(child, indexFiles, depth + 1);
+            } else if ("index.html".equals(child.getName())) {
+                indexFiles.add(child);
+            }
+        }
+    }
+
+    private void collectRelativeFiles(File currentDir, String relativePath, List<File> matchedFiles, int depth) {
+        if (depth > 4) {
+            return;
+        }
+        File candidate = new File(currentDir, relativePath);
+        if (candidate.exists() && candidate.isFile()) {
+            matchedFiles.add(candidate);
+        }
+        File[] children = currentDir.listFiles(File::isDirectory);
+        if (children == null) {
+            return;
+        }
+        for (File child : children) {
+            String dirName = child.getName();
+            if ("node_modules".equals(dirName) || ".git".equals(dirName)) {
+                continue;
+            }
+            collectRelativeFiles(child, relativePath, matchedFiles, depth + 1);
+        }
     }
 }

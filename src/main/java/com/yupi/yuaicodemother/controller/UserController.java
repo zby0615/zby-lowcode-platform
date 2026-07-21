@@ -1,6 +1,7 @@
 package com.yupi.yuaicodemother.controller;
 
 import cn.hutool.core.bean.BeanUtil;
+import com.yupi.yuaicodemother.model.dto.user.*;
 import com.mybatisflex.core.paginate.Page;
 import com.yupi.yuaicodemother.annotation.AuthCheck;
 import com.yupi.yuaicodemother.common.BaseResponse;
@@ -28,7 +29,6 @@ import java.util.List;
 /**
  * 用户 控制层。
  *
- * @author <a href="https://github.com/liyupi">程序员鱼皮</a>
  */
 @RestController
 @RequestMapping("/user")

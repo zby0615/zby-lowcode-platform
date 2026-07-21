@@ -1,10 +1,14 @@
 package com.yupi.yuaicodemother.core.builder;
 
+import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.RuntimeUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -13,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Component
 public class VueProjectBuilder {
+
+    private static final int MAX_SEARCH_DEPTH = 4;
 
     /**
      * 异步构建 Vue 项目
@@ -37,36 +43,140 @@ public class VueProjectBuilder {
      * @return 是否构建成功
      */
     public boolean buildProject(String projectPath) {
-        File projectDir = new File(projectPath);
-        if (!projectDir.exists() || !projectDir.isDirectory()) {
+        File baseDir = new File(projectPath);
+        if (!baseDir.exists() || !baseDir.isDirectory()) {
             log.error("项目目录不存在：{}", projectPath);
             return false;
         }
-        // 检查是否有 package.json 文件
-        File packageJsonFile = new File(projectDir, "package.json");
-        if (!packageJsonFile.exists()) {
+        File projectRoot = findProjectRoot(baseDir);
+        if (projectRoot == null) {
             log.error("项目目录中没有 package.json 文件：{}", projectPath);
             return false;
         }
-        log.info("开始构建 Vue 项目：{}", projectPath);
+        log.info("开始构建 Vue 项目：{}", projectRoot.getAbsolutePath());
         // 执行 npm install
-        if (!executeNpmInstall(projectDir)) {
-            log.error("npm install 执行失败：{}", projectPath);
+        if (!executeNpmInstall(projectRoot)) {
+            log.error("npm install 执行失败：{}", projectRoot.getAbsolutePath());
             return false;
         }
         // 执行 npm run build
-        if (!executeNpmBuild(projectDir)) {
-            log.error("npm run build 执行失败：{}", projectPath);
+        if (!executeNpmBuild(projectRoot)) {
+            log.error("npm run build 执行失败：{}", projectRoot.getAbsolutePath());
             return false;
         }
         // 验证 dist 目录是否生成
-        File distDir = new File(projectDir, "dist");
-        if (!distDir.exists() || !distDir.isDirectory()) {
-            log.error("构建完成但 dist 目录未生成：{}", projectPath);
+        File builtDistDir = new File(projectRoot, "dist");
+        if (!builtDistDir.exists() || !builtDistDir.isDirectory()) {
+            log.error("构建完成但 dist 目录未生成：{}", projectRoot.getAbsolutePath());
             return false;
         }
-        log.info("Vue 项目构建成功，dist 目录：{}", projectPath);
+        // 将 dist 同步到应用根目录，保证预览路径一致
+        syncDistToBaseDir(baseDir, builtDistDir);
+        log.info("Vue 项目构建成功，dist 目录：{}", new File(baseDir, "dist").getAbsolutePath());
         return true;
+    }
+
+    /**
+     * 获取用于预览/部署的 dist 目录
+     *
+     * @param baseDir 应用根目录
+     * @return dist 目录
+     */
+    public File getPreviewDistDir(File baseDir) {
+        File distDir = new File(baseDir, "dist");
+        if (distDir.exists() && distDir.isDirectory()) {
+            return distDir;
+        }
+        File builtDistDir = findBuiltDistDir(baseDir);
+        if (builtDistDir != null) {
+            syncDistToBaseDir(baseDir, builtDistDir);
+            return new File(baseDir, "dist");
+        }
+        return null;
+    }
+
+    /**
+     * 查找实际包含 package.json 的项目目录
+     */
+    private File findProjectRoot(File baseDir) {
+        File packageJsonFile = new File(baseDir, "package.json");
+        if (packageJsonFile.exists()) {
+            return baseDir;
+        }
+        return findProjectRootRecursive(baseDir, 0);
+    }
+
+    private File findProjectRootRecursive(File currentDir, int depth) {
+        if (depth > MAX_SEARCH_DEPTH) {
+            return null;
+        }
+        File[] children = currentDir.listFiles(File::isDirectory);
+        if (children == null) {
+            return null;
+        }
+        for (File child : children) {
+            String dirName = child.getName();
+            if ("node_modules".equals(dirName) || "dist".equals(dirName) || ".git".equals(dirName)) {
+                continue;
+            }
+            if (new File(child, "package.json").exists()) {
+                return child;
+            }
+            File nestedRoot = findProjectRootRecursive(child, depth + 1);
+            if (nestedRoot != null) {
+                return nestedRoot;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 查找已构建的 dist 目录
+     */
+    private File findBuiltDistDir(File baseDir) {
+        List<File> distDirs = new ArrayList<>();
+        collectDistDirs(baseDir, distDirs, 0);
+        return distDirs.stream()
+                .min(Comparator.comparingInt(dir -> dir.getAbsolutePath().length()))
+                .orElse(null);
+    }
+
+    private void collectDistDirs(File currentDir, List<File> distDirs, int depth) {
+        if (depth > MAX_SEARCH_DEPTH) {
+            return;
+        }
+        File[] children = currentDir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (File child : children) {
+            if (!child.isDirectory()) {
+                continue;
+            }
+            String dirName = child.getName();
+            if ("node_modules".equals(dirName) || ".git".equals(dirName)) {
+                continue;
+            }
+            if ("dist".equals(dirName) && new File(child, "index.html").exists()) {
+                distDirs.add(child);
+                continue;
+            }
+            collectDistDirs(child, distDirs, depth + 1);
+        }
+    }
+
+    /**
+     * 将构建产物复制到应用根目录，统一预览路径
+     */
+    private void syncDistToBaseDir(File baseDir, File builtDistDir) {
+        File targetDistDir = new File(baseDir, "dist");
+        if (targetDistDir.getAbsolutePath().equals(builtDistDir.getAbsolutePath())) {
+            return;
+        }
+        if (targetDistDir.exists()) {
+            FileUtil.del(targetDistDir);
+        }
+        FileUtil.copyContent(builtDistDir, targetDistDir, true);
     }
 
     /**

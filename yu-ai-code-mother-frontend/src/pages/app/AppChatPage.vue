@@ -378,7 +378,7 @@ const fetchAppInfo = async () => {
       await loadChatHistory()
       // 如果有至少2条对话记录，展示对应的网站
       if (messages.value.length >= 2) {
-        updatePreview()
+        await updatePreview()
       }
       // 检查是否需要自动发送初始提示词
       // 只有在是自己的应用且没有对话历史时才自动发送
@@ -592,13 +592,37 @@ const handleError = (error: unknown, aiMessageIndex: number) => {
 }
 
 // 更新预览
-const updatePreview = () => {
-  if (appId.value) {
-    const codeGenType = appInfo.value?.codeGenType || CodeGenTypeEnum.HTML
-    const newPreviewUrl = getStaticPreviewUrl(codeGenType, appId.value)
-    previewUrl.value = newPreviewUrl
-    previewReady.value = true
+const waitForPreviewReady = async (url: string, maxRetries = 60, intervalMs = 2000) => {
+  for (let i = 0; i < maxRetries; i++) {
+    try {
+      const response = await fetch(url, {
+        method: 'HEAD',
+        credentials: 'include',
+      })
+      if (response.ok) {
+        return true
+      }
+    } catch (error) {
+      console.warn('预览资源尚未就绪，继续等待...', error)
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs))
   }
+  return false
+}
+
+const updatePreview = async () => {
+  if (!appId.value) {
+    return
+  }
+  const codeGenType = appInfo.value?.codeGenType || CodeGenTypeEnum.HTML
+  const newPreviewUrl = getStaticPreviewUrl(codeGenType, appId.value)
+  const isReady = await waitForPreviewReady(newPreviewUrl)
+  if (!isReady) {
+    message.warning('预览资源尚未就绪，请稍后刷新页面重试')
+    return
+  }
+  previewUrl.value = `${newPreviewUrl}?t=${Date.now()}`
+  previewReady.value = false
 }
 
 // 滚动到底部

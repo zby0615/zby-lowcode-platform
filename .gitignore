@@ -3,6 +3,10 @@ application-local.yml
 application-prod.yml
 tmp
 
+### CUSTOM ###
+application-local.yml
+tmp
+
 HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
